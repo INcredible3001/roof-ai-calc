@@ -383,15 +383,9 @@
         <div class="box"
             style="border-left: 4px solid #f1c40f; padding-left: 15px; background-color: #fff9e6; padding: 10px; border-radius: 4px;">
             <h3 style="margin-bottom: 10px; color: #d35400;">1. Информация о клиенте</h3>
-            <div class="grid-2-col" style="margin-bottom: 5px;">
-                <div class="form-group">
-                    <label>Контрагент (Имя):</label>
-                    <input type="text" id="clientName" placeholder="ИП Иванов И.И.">
-                </div>
-                <div class="form-group">
-                    <label>ИНН:</label>
-                    <input type="text" id="clientINN" placeholder="Например: 7701234567">
-                </div>
+            <div class="form-group" style="margin-bottom: 5px;">
+                <label>Контрагент (Имя / Объект):</label>
+                <input type="text" id="clientName" placeholder="ИП Иванов И.И. / Участок №42">
             </div>
         </div>
 
@@ -543,6 +537,11 @@
 
             <div id="specContent"></div>
             <button class="btn-blue" style="margin-top: 15px;" onclick="exportToExcel()">СКАЧАТЬ В EXCEL</button>
+            <button class="btn-green" style="margin-top: 10px; background-color: #8e44ad;"
+                onclick="sendTo1C()">ОТПРАВИТЬ В 1С</button>
+            <div id="status1c"
+                style="margin-top: 10px; font-size: 13px; display: none; padding: 10px; border-radius: 6px; word-break: break-word;">
+            </div>
             <div id="layoutBtnContainer"></div>
         </div>
 
@@ -651,11 +650,13 @@
 
         window.onload = function () { toggleRoofFields(); updateBrandMenu(); init3D(); };
 
-        // ===== РАСПОЗНАВАНИЕ ЧЕРТЕЖА =====
+        // ===== РАСПОЗНАВАНИЕ ЧЕРТЕЖА (новая версия) =====
         function esc(s) {
             return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
+        // Если задана фактическая длина ската, ширина дома считается из неё.
+        // Угол при этом сокращается, и площадь кровли от угла не зависит.
         function syncWidthFromSlope() {
             const slopeEl = document.getElementById('mSlopeLen');
             const widthEl = document.getElementById('mRakes');
@@ -672,6 +673,8 @@
             widthEl.value = Math.max(W, 0).toFixed(2);
         }
 
+        // Заполняет форму по ответу сервера. Ничего не подставляет "по умолчанию":
+        // чего нет на чертеже, то остаётся пустым и подсвечивается красным.
         function applyRecognized(d) {
             const isNull = v => v === null || v === undefined;
             const val = v => (isNull(v) ? '' : v);
@@ -700,6 +703,7 @@
             const labels = { roofType: 'тип кровли', mEaves: 'длина дома', mSlopeLen: 'длина ската или ширина дома', mPitch: 'угол ската' };
             const missing = Object.keys(labels).filter(id => flags[id]).map(id => labels[id]);
 
+            // Если есть длина ската, угол для расчёта материалов не обязателен
             const angleNeeded = isNull(d.slope_length_m);
             const ready = !flags.mEaves && !noSizes && !(angleNeeded && flags.mPitch);
             return { ready, missing };
@@ -776,6 +780,7 @@
             }
         }
 
+        // Красная подсветка снимается, как только пользователь начал править поле
         document.addEventListener('input', e => e.target.classList && e.target.classList.remove('need-input'));
         // ===== КОНЕЦ БЛОКА РАСПОЗНАВАНИЯ =====
 
@@ -1300,7 +1305,7 @@
                 let finishPlankQty = basicPlankQty;
 
                 let hPoints = (vars.rType === 'gable' || vars.rType === 'shed') ? 6 : 4;
-                let pointLen = Math.sqrt((soffit * soffit) + (soffit * soffit));
+                let pointLen = Math.sqrt(2) * Math.abs(soffit);
                 let hProfileQty = 0;
 
                 if (pointLen > 0) {
@@ -1342,12 +1347,11 @@
                     ]
                 });
             }
-            // =====================================
+            // === КОНЕЦ БЛОКА СОФИТОВ ===
 
             let roofTypeName = document.getElementById('roofType').options[document.getElementById('roofType').selectedIndex].text;
             windowCalcData = {
                 clientName: document.getElementById('clientName').value || 'Не указан',
-                clientINN: document.getElementById('clientINN') ? document.getElementById('clientINN').value : '',
                 roofType: roofTypeName,
                 L: vars.L, W: vars.W, P1: vars.P1,
                 matTypeStr: matType + " (" + brand + ")",
@@ -1389,16 +1393,14 @@
             document.getElementById('specContent').innerHTML = html;
 
             let btnContainer = document.getElementById('layoutBtnContainer');
-            if (btnContainer) {
-                if (matTypeVal === 'metal' && (vars.rType === 'shed' || vars.rType === 'gable')) {
-                    btnContainer.innerHTML = `<button class="btn-green" style="margin-top: 15px; width: 100%; padding: 14px; color: white; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s;" onclick="downloadLayout()">СКАЧАТЬ РАСКЛАДКУ СКАТОВ (JPG)</button>`;
-                } else {
-                    btnContainer.innerHTML = '';
-                }
+            if (matTypeVal === 'metal' && (vars.rType === 'shed' || vars.rType === 'gable')) {
+                btnContainer.innerHTML = `<button class="btn-green" style="margin-top: 15px; width: 100%; padding: 14px; color: white; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s;" onclick="downloadLayout()">СКАЧАТЬ РАСКЛАДКУ СКАТОВ (JPG)</button>`;
+            } else {
+                btnContainer.innerHTML = '';
             }
 
             let warnBox = document.getElementById('smartWarnings');
-            if (warnBox) warnBox.style.display = "none";
+            warnBox.style.display = "none";
             document.getElementById('finalBox').style.display = 'block';
             document.getElementById('finalBox').scrollIntoView({ behavior: 'smooth' });
         }
@@ -1433,7 +1435,7 @@
             merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } });
 
             ws_data.push([{ v: "Контрагент:", s: styleBold }, { v: d.clientName }, null, { v: "Дата и время:", s: styleBold }, { v: dateStr }]);
-            ws_data.push([{ v: "ИНН:", s: styleBold }, { v: d.clientINN || "-" }, null, { v: "Номер расчета:", s: styleBold }, { v: "№ " + orderNum }]);
+            ws_data.push([{ v: "Номер расчета:", s: styleBold }, { v: "№ " + orderNum }, null, null, null]);
             ws_data.push([]);
 
             let rIdx = ws_data.length;
@@ -1501,6 +1503,66 @@
 
             XLSX.utils.book_append_sheet(wb, ws, "Спецификация");
             XLSX.writeFile(wb, `Расчет_Кровли_№${orderNum}.xlsx`);
+        }
+
+        async function sendTo1C() {
+            if (!windowCalcData) {
+                alert("Сначала нажмите 'Рассчитать спецификацию'");
+                return;
+            }
+
+            const statusBox = document.getElementById('status1c');
+            statusBox.style.display = 'block';
+            statusBox.style.background = '#eaf2f8';
+            statusBox.style.color = '#2c3e50';
+            statusBox.innerText = 'Отправляю расчёт в 1С...';
+
+            let orderNum = localStorage.getItem('calcOrderNum');
+            orderNum = orderNum ? parseInt(orderNum) + 1 : 1;
+            localStorage.setItem('calcOrderNum', orderNum);
+
+            let tovars = [];
+            windowCalcData.specData.forEach(section => {
+                section.items.forEach(item => {
+                    if (item.qty > 0) {
+                        tovars.push({
+                            kod: "",
+                            name: item.name,
+                            kol: item.qty,
+                            price: ""
+                        });
+                    }
+                });
+            });
+
+            const payload = {
+                number: String(orderNum),
+                client: windowCalcData.clientName,
+                tovars: tovars
+            };
+
+            try {
+                const response = await fetch('/send_to_1c', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json();
+
+                if (data.error) {
+                    statusBox.style.background = '#fdecea';
+                    statusBox.style.color = '#c0392b';
+                    statusBox.innerText = `${data.error}\nОтвет 1С: ${data.reply || 'нет текста'}`;
+                } else {
+                    statusBox.style.background = '#e8f8f5';
+                    statusBox.style.color = '#16a085';
+                    statusBox.innerText = `Успешно! Расчёт №${orderNum} отправлен.\nОтвет 1С: ${data.reply || 'OK'}`;
+                }
+            } catch (err) {
+                statusBox.style.background = '#fdecea';
+                statusBox.style.color = '#c0392b';
+                statusBox.innerText = 'Ошибка сети: ' + err.message;
+            }
         }
 
         let scene, camera, renderer, labelRenderer, controls;
@@ -1963,7 +2025,6 @@
                 let capL = new THREE.Mesh(createEndCap(), drainMat);
                 capL.position.set(-edgeLength / 2, houseHeight - 0.05, zGutter);
                 capL.rotation.y = Math.PI / 2;
-                capL.rotation.y = Math.PI / 2;
                 objectsGroup.add(capL);
             }
             if (hasCapR) {
@@ -2056,7 +2117,6 @@
                 console.error("Детали ошибки чата:", error);
             }
         }
-
         document.getElementById('chatInput').addEventListener('keypress', function (e) { if (e.key === 'Enter') sendChatMessage(); });
     </script>
 </body>
