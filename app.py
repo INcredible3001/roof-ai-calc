@@ -390,7 +390,7 @@ def send_to_1c():
         if not payload:
             return jsonify({"error": "Пустые данные расчёта"}), 400
 
-        url = "http://95.167.118.4/Base/hs/api/SendCalc"
+        url = "http://95.167.118.4/Base/hs/api/sendcalc"
         data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
         req = urllib.request.Request(
