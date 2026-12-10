@@ -4,6 +4,8 @@ import math
 import json
 import time
 import random
+import urllib.request
+import urllib.error
 
 # --- БРОНЯ ОТ ОШИБОК КОДИРОВКИ WINDOWS ---
 os.environ["PYTHONUTF8"] = "1"
@@ -20,7 +22,9 @@ from google.genai import types
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
-app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # Разрешаем загрузку файлов до 25 МБ
+app.config["MAX_CONTENT_LENGTH"] = (
+    25 * 1024 * 1024
+)  # Разрешаем загрузку файлов до 25 МБ
 
 # ТВОЙ КЛЮЧ
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
@@ -72,13 +76,15 @@ def generate_with_retry(contents, config=None, tries=3):
     for model in ANALYZE_MODELS:
         for i in range(tries):
             try:
-                return client.models.generate_content(model=model, contents=contents, config=config)
+                return client.models.generate_content(
+                    model=model, contents=contents, config=config
+                )
             except Exception as e:
                 last_err = e
                 if not any(k in str(e) for k in RETRY_MARKERS):
                     raise
                 if i < tries - 1:
-                    time.sleep(2 ** i + random.random())
+                    time.sleep(2**i + random.random())
     raise last_err
 
 
@@ -119,24 +125,40 @@ def analyze_image():
         file_bytes = file.read()
         mime_type = file.mimetype
         if not mime_type or mime_type == "application/octet-stream":
-            mime_type = "application/pdf" if file.filename.lower().endswith(".pdf") else "image/jpeg"
+            mime_type = (
+                "application/pdf"
+                if file.filename.lower().endswith(".pdf")
+                else "image/jpeg"
+            )
 
         part = types.Part.from_bytes(data=file_bytes, mime_type=mime_type)
-        config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0)
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json", temperature=0
+        )
         response = generate_with_retry([ANALYZE_PROMPT, part], config)
 
         text = (response.text or "").strip()
         try:
             raw = json.loads(text)
         except json.JSONDecodeError:
-            return jsonify({"error": "Нейросеть вернула ответ в неожиданном формате. Попробуйте ещё раз."})
+            return jsonify(
+                {
+                    "error": "Нейросеть вернула ответ в неожиданном формате. Попробуйте ещё раз."
+                }
+            )
         if isinstance(raw, list) and raw:
             raw = raw[0]
         if not isinstance(raw, dict):
-            return jsonify({"error": "Нейросеть вернула ответ в неожиданном формате. Попробуйте ещё раз."})
+            return jsonify(
+                {
+                    "error": "Нейросеть вернула ответ в неожиданном формате. Попробуйте ещё раз."
+                }
+            )
 
         data = {
-            "roof_type": raw.get("roof_type") if raw.get("roof_type") in ROOF_TYPES else None,
+            "roof_type": (
+                raw.get("roof_type") if raw.get("roof_type") in ROOF_TYPES else None
+            ),
             "length_m": _to_m(raw.get("length_m")),
             "slope_length_m": _to_m(raw.get("slope_length_m")),
             "width_m": _to_m(raw.get("width_m")),
@@ -150,7 +172,11 @@ def analyze_image():
     except Exception as e:
         msg = str(e)
         if any(k in msg for k in RETRY_MARKERS):
-            return jsonify({"error": "Нейросеть сейчас перегружена. Подождите минуту и нажмите «Распознать файл» ещё раз."})
+            return jsonify(
+                {
+                    "error": "Нейросеть сейчас перегружена. Подождите минуту и нажмите «Распознать файл» ещё раз."
+                }
+            )
         return jsonify({"error": f"Внутренняя ошибка при анализе: {msg}"})
 
 
@@ -167,7 +193,9 @@ def chat():
 
         formatted_contents = []
         for msg in chat_history:
-            formatted_contents.append({"role": msg["role"], "parts": [{"text": msg["text"]}]})
+            formatted_contents.append(
+                {"role": msg["role"], "parts": [{"text": msg["text"]}]}
+            )
 
         formatted_contents.append({"role": "user", "parts": [{"text": user_message}]})
 
@@ -314,8 +342,12 @@ def generate_scheme():
         svg += f'<line x1="{cx}" y1="{cy+h/2-D/2}" x2="{cx}" y2="{cy+h/2+D/2}" class="rake"/>'
         svg += f'<line x1="{cx}" y1="{cy+h/2+D/2}" x2="{cx+w/2-D/2}" y2="{cy+h/2+D/2}" class="eaves"/>'
 
-        svg += f'<line x1="{cx+w/2}" y1="{cy}" x2="{cx+w/2}" y2="{cy+h}" class="ridge"/>'
-        svg += f'<line x1="{cx}" y1="{cy+h/2}" x2="{cx+w}" y2="{cy+h/2}" class="ridge"/>'
+        svg += (
+            f'<line x1="{cx+w/2}" y1="{cy}" x2="{cx+w/2}" y2="{cy+h}" class="ridge"/>'
+        )
+        svg += (
+            f'<line x1="{cx}" y1="{cy+h/2}" x2="{cx+w}" y2="{cy+h/2}" class="ridge"/>'
+        )
 
         svg += f'<line x1="{cx+w/2-D/2}" y1="{cy+h/2-D/2}" x2="{cx+w/2}" y2="{cy+h/2}" class="valley"/>'
         svg += f'<line x1="{cx+w/2+D/2}" y1="{cy+h/2-D/2}" x2="{cx+w/2}" y2="{cy+h/2}" class="valley"/>'
@@ -349,6 +381,34 @@ def generate_scheme():
     </div>
     """
     return jsonify({"svg": svg + legend})
+
+
+@app.route("/send_to_1c", methods=["POST"])
+def send_to_1c():
+    try:
+        payload = request.json
+        if not payload:
+            return jsonify({"error": "Пустые данные расчёта"}), 400
+
+        url = "http://95.167.118.4/Base/hs/api/SendCalc"
+        data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+        req = urllib.request.Request(
+            url,
+            data=data_bytes,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            method="POST",
+        )
+
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp_text = resp.read().decode("utf-8", errors="replace")
+            return jsonify({"status": resp.status, "reply": resp_text})
+
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        return jsonify({"error": f"1С вернула ошибку {e.code}", "reply": err_body}), 502
+    except Exception as e:
+        return jsonify({"error": f"Не удалось связаться с 1С: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
